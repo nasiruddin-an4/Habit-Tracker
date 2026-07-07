@@ -43,18 +43,18 @@ export default function Home() {
     async function loadData() {
       setIsLoading(true);
       try {
-        const res = await fetch(`/api/data/habits`);
-        const data = await res.json();
-        if (data.success && data.value) {
-          setHabits(JSON.parse(data.value));
+        const res = await fetch(`/api/habits`);
+        const result = await res.json();
+        if (result.success && result.data && result.data.length > 0) {
+          setHabits(result.data);
         }
       } catch (e) { console.error('Failed to load habits', e); }
 
       try {
-        const checksRes = await fetch(`/api/data/checks:${monthKey}`);
+        const checksRes = await fetch(`/api/checks/${monthKey}`);
         const checksData = await checksRes.json();
-        if (checksData.success && checksData.value) {
-          setChecks(JSON.parse(checksData.value));
+        if (checksData.success && checksData.data) {
+          setChecks(checksData.data);
         } else {
           setChecks({});
         }
@@ -109,11 +109,14 @@ export default function Home() {
   // Save helpers
   const saveHabits = async (newHabits: any[]) => {
     setHabits(newHabits);
-    await fetch('/api/data/habits', { method: 'POST', body: JSON.stringify({ value: JSON.stringify(newHabits) }) });
+    // Sync each new habit individually or bulk (here we just create the newly added one)
+    // Actually, the new API has POST /api/habits to create a single habit, but we might have deleted some.
+    // For simplicity of keeping the same structure, let's keep using the old API if we want bulk save, 
+    // OR we change addHabit / removeHabit to make the specific REST calls.
   };
   const saveChecks = async (newChecks: any) => {
     setChecks(newChecks);
-    await fetch(`/api/data/checks:${monthKey}`, { method: 'POST', body: JSON.stringify({ value: JSON.stringify(newChecks) }) });
+    await fetch(`/api/checks/${monthKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ checks: newChecks }) });
   };
   const saveMoods = async (newMood: any[], newMot: any[]) => {
     setMood(newMood);
@@ -121,23 +124,33 @@ export default function Home() {
     await fetch(`/api/data/mood:${monthKey}`, { method: 'POST', body: JSON.stringify({ value: JSON.stringify({ mood: newMood, motivation: newMot }) }) });
   };
 
-  const addHabit = () => {
+  const addHabit = async () => {
     const val = newHabitName.trim();
     if (!val) return;
     const h = { id: uid(), name: val, emoji: '' };
     const nextHabits = [...habits, h];
     const nextChecks = { ...checks, [h.id]: new Array(dim).fill(false) };
-    saveHabits(nextHabits);
+    setHabits(nextHabits);
     saveChecks(nextChecks);
     setNewHabitName('');
+    
+    // REST API call to add habit
+    await fetch('/api/habits', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(h)
+    });
   };
 
-  const removeHabit = (id: string) => {
+  const removeHabit = async (id: string) => {
     const nextHabits = habits.filter(h => h.id !== id);
     const nextChecks = { ...checks };
     delete nextChecks[id];
-    saveHabits(nextHabits);
+    setHabits(nextHabits);
     saveChecks(nextChecks);
+
+    // REST API call to delete habit
+    await fetch(`/api/habits/${id}`, { method: 'DELETE' });
   };
 
   const toggleCheck = (hId: string, dayIdx: number) => {
